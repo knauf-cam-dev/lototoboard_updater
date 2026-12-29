@@ -1,0 +1,169 @@
+{
+  "name": "Poka login",
+  "start": "open_poka",
+  "edge_profile_directory": ".edge-profile",
+  "default_timeout_seconds": 60,
+  "success_url_regex": "^https://knauf\\.poka\\.io/app/?#/home(?:[/?]|$)",
+  "steps": [
+    {
+      "id": "open_poka",
+      "action": "open",
+      "url": "https://knauf.poka.io/app/#/login",
+      "next": "entry_screen"
+    },
+    {
+      "id": "entry_screen",
+      "action": "wait_any",
+      "cases": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        },
+        {
+          "selector": {
+            "text": "Sign in with Knauf Email"
+          },
+          "next": "click_email_option"
+        },
+        {
+          "selector": {
+            "text": "Sign in with Knauf"
+          },
+          "next": "click_knauf_signin"
+        }
+      ]
+    },
+    {
+      "id": "click_knauf_signin",
+      "action": "click",
+      "selector": {
+        "text": "Sign in with Knauf"
+      },
+      "next": "optional_email_choice",
+      "interrupts": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        },
+        {
+          "selector": {
+            "text": "Sign in with Knauf Email"
+          },
+          "next": "click_email_option"
+        }
+      ]
+    },
+    {
+      "id": "optional_email_choice",
+      "action": "wait_any",
+      "timeout_seconds": 15,
+      "cases": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        },
+        {
+          "selector": {
+            "text": "Sign in with Knauf Email"
+          },
+          "next": "click_email_option"
+        }
+      ],
+      "on_timeout": "wait_auto_or_push"
+    },
+    {
+      "id": "click_email_option",
+      "action": "click",
+      "selector": {
+        "text": "Sign in with Knauf Email"
+      },
+      "interrupts": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        }
+      ],
+      "next": "enter_email"
+    },
+    {
+      "id": "enter_email",
+      "action": "prompt_fill",
+      "selector": {
+        "css": "input:not([type='hidden']):not([type='password']):not([type='submit']):not([type='button']):not([type='checkbox']):not([type='radio'])",
+        "editable": true
+      },
+      "interrupts": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        }
+      ],
+      "next": "click_next"
+    },
+    {
+      "id": "click_next",
+      "action": "click",
+      "selector": {
+        "role": "button",
+        "name": "Next",
+        "exact": true,
+        "enabled": true
+      },
+      "interrupts": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        }
+      ],
+      "next": "wait_auto_or_push"
+    },
+    {
+      "id": "wait_auto_or_push",
+      "action": "wait_any",
+      "timeout_seconds": 300,
+      "cases": [
+        {
+          "selector": {
+            "text": "Get a push notification"
+          },
+          "next": "select_push"
+        }
+      ]
+    },
+    {
+      "id": "select_push",
+      "action": "click",
+      "selector": {
+        "near_text": "Get a push notification",
+        "role": "button",
+        "name": "Select",
+        "exact": true,
+        "enabled": true
+      },
+      "next": "confirm_push"
+    },
+    {
+      "id": "confirm_push",
+      "action": "notify",
+      "message": "Confirm the push notification on your registered device.\n\nApprove only the sign-in you have just initiated. If a number is shown in the browser, follow the instructions on your device.\n\nThe application is waiting for the Poka home page; dismissing this notice does not confirm the notification.",
+      "next": "wait_home"
+    },
+    {
+      "id": "wait_home",
+      "action": "wait_success",
+      "timeout_seconds": 300
+    }
+  ]
+}

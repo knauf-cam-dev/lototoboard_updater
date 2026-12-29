@@ -1,0 +1,88 @@
+{
+  "name": "Login LOTOTO e importação com tratamento de conflitos",
+  "runner": "lototo",
+  "login": {
+    "url": "https://lototo.4-rl.net/login",
+    "password_selector": "input[type='password']",
+    "fields_selector": "input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='submit']):not([type='button']):not([type='file'])",
+    "error_selector": "p[class*='err']",
+    "button_selector": "button",
+    "max_attempts": 5
+  },
+  "steps": [
+    {
+      "id": "login_lototo",
+      "action": "login",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "abrir_importacao",
+      "action": "open",
+      "url": "https://lototo.4-rl.net/import",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "selecionar_exportacao_atual",
+      "action": "select_export",
+      "selector": "input[type='file']",
+      "input_discovery_seconds": 3,
+      "timeout_seconds": 120,
+      "ready_select_selector": "label select",
+      "ready_dedup_selector": "div.seg.dedup-toggle",
+      "loading_selector": "[aria-busy='true']",
+      "minimum_wait_seconds": 2,
+      "controls_quiet_seconds": 1
+    },
+    {
+      "id": "selecionar_primeira_opcao",
+      "action": "select_first_option",
+      "selector": "label select",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "selecionar_modo_duplicacao",
+      "action": "select_duplication_mode",
+      "selector": "div.seg.dedup-toggle",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "selecionar_chave_duplicacao",
+      "action": "select_duplication_key",
+      "trigger_selector": "div.dedup-multi-trigger",
+      "menu_selector": "div.dedup-multi-menu",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "fechar_menu_duplicacao",
+      "action": "close_duplication_menu",
+      "trigger_selector": "div.dedup-multi-trigger",
+      "menu_selector": "div.dedup-multi-menu",
+      "timeout_seconds": 60
+    },
+    {
+      "id": "confirmar_importacao",
+      "action": "submit_import",
+      "anchor_selector": "input[type='file']",
+      "button_selector": "button.btn.primary",
+      "timeout_seconds": 60,
+      "button_text": "",
+      "exclude_text_regex": "(?i)\\.xlsx|(?:selecionar|escolher)\\s+arquivo|choose\\s+file|browse"
+    },
+    {
+      "id": "aguardar_conflitos_e_resultado",
+      "action": "wait_import_result",
+      "modal_selector": "div.modal.conflict-modal",
+      "summary_selector": "div.conflict-summary-bar",
+      "summary_button_selector": "button.small-btn",
+      "body_selector": "div.conflict-modal-body",
+      "confirm_button_selector": "button.btn.primary",
+      "result_selector": "section.card.result",
+      "completion_text": "Importação concluída",
+      "submit_button_selector": "button.btn.primary",
+      "submit_text_exclude_regex": "(?i)\\.xlsx|(?:selecionar|escolher)\\s+arquivo|choose\\s+file|browse",
+      "timeout_seconds": 300
+    }
+  ],
+  "max_process_attempts": 3,
+  "retry_delay_seconds": 3
+}

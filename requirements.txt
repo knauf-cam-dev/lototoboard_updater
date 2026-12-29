@@ -1,0 +1,4 @@
+playwright>=1.49,<2
+keyring>=25,<26; sys_platform == "win32"
+pystray>=0.19,<1
+Pillow>=10,<13

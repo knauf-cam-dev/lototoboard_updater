@@ -1,0 +1,67 @@
+{
+  "name": "Exportar respostas LOTOTO",
+  "runner": "export",
+  "default_timeout_seconds": 60,
+  "dom_quiet_seconds": 0.8,
+  "download_directory": "downloads",
+  "notifications": {
+    "outlet_selector": "div._outlet",
+    "loading_selector": "div._outlet._outlet--is-loading",
+    "item_selector": "div._item",
+    "title_fragment": "export-form-completions",
+    "max_age_seconds": 600,
+    "clock_tolerance_seconds": 5,
+    "tabs_selector": "subnav-tabs a",
+    "refresh_interval_seconds": 5,
+    "panel_selector": "side-wrapper"
+  },
+  "steps": [
+    {
+      "id": "abrir_templates",
+      "action": "open",
+      "url": "https://knauf.poka.io/app/#/forms-management/templates/home-plant"
+    },
+    {
+      "id": "pesquisar_lototo",
+      "action": "search",
+      "selector": "templates-list input",
+      "index": 0,
+      "value": "LOTOTO",
+      "result_selector": "templates-list a._list__row",
+      "loading_selector": "templates-list [aria-busy='true'], templates-list ._list--is-loading",
+      "min_wait_seconds": 1.5
+    },
+    {
+      "id": "abrir_primeiro_template",
+      "action": "click",
+      "selector": "templates-list a._list__row",
+      "index": 0
+    },
+    {
+      "id": "solicitar_xlsx",
+      "action": "click",
+      "role": "button",
+      "name": "XLSX",
+      "marks_export_request": true
+    },
+    {
+      "id": "aguardar_dois_segundos",
+      "action": "sleep",
+      "seconds": 2
+    },
+    {
+      "id": "abrir_notificacoes",
+      "action": "click",
+      "selector": "img[src*=\"images/svg-icons/notifications-24x24-white.svg\"]"
+    },
+    {
+      "id": "aguardar_lista_notificacoes",
+      "action": "wait_notifications"
+    },
+    {
+      "id": "baixar_exportacao_recente",
+      "action": "download_recent",
+      "timeout_seconds": 300
+    }
+  ]
+}
