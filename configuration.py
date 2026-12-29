@@ -46,6 +46,12 @@ def load_configuration(path):
         raise ValueError('A seção app deve ser um objeto JSON.')
     if 'start_in_tray' in app and not isinstance(app['start_in_tray'], bool):
         raise ValueError('app.start_in_tray deve ser true ou false.')
+    export = data.get('export', {})
+    if not isinstance(export, dict):
+        raise ValueError('A seção export deve ser um objeto JSON.')
+    maximum_downloads = export.get('maximum_downloads', 10)
+    if isinstance(maximum_downloads, bool) or not isinstance(maximum_downloads, int) or maximum_downloads < 1:
+        raise ValueError('export.maximum_downloads deve ser um inteiro positivo.')
     return data
 
 

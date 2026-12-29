@@ -35,6 +35,7 @@ Open **Configuration** in the application to set:
 - Automation interval
 - Browser visibility
 - Start directly in the system tray
+- Maximum number of export downloads to keep
 
 Local settings are stored in `config.json`.
 

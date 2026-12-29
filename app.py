@@ -328,7 +328,12 @@ async def main(task_paths, foreground_url, config_path, dialogs=None, status_cal
                                 status_callback("Digest: exporting Poka data")
                             if page.is_closed():
                                 raise Cancelled("A aba de automação do Poka foi fechada.")
-                            runner = ExportTaskRunner(context, page, current_task, base, tabs=tabs, status_callback=status_callback)
+                            maximum_downloads = configuration.get("export", {}).get("maximum_downloads", 10)
+                            runner = ExportTaskRunner(
+                                context, page, current_task, base, tabs=tabs,
+                                status_callback=status_callback,
+                                maximum_downloads=maximum_downloads,
+                            )
                         elif current_task.get("runner", "login") == "lototo":
                             if status_callback:
                                 status_callback("Digest: LOTOTO login and import")
@@ -584,10 +589,11 @@ class AppInterface:
         automation = config.get('automation', {})
         browser = config.get('browser', {})
         app = config.get('app', {})
+        export = config.get('export', {})
         window = tk.Toplevel(self.root)
         window.title('Configuration')
-        window.geometry('520x660')
-        window.minsize(520, 660)
+        window.geometry('520x710')
+        window.minsize(520, 710)
         window.resizable(True, True)
         window.configure(bg='#f3f5f7')
         window.attributes('-topmost', True)
@@ -633,14 +639,22 @@ class AppInterface:
         tk.Checkbutton(sections, text='Inicialização direto na bandeja',
                        variable=start_in_tray, bg='#f3f5f7').grid(
             row=13, column=0, columnspan=2, sticky='w', pady=6)
+        tk.Label(sections, text='Exportação', bg='#f3f5f7',
+                 font=('Segoe UI', 11, 'bold')).grid(
+            row=14, column=0, columnspan=2, sticky='w', pady=(10, 0))
+        field(sections, 'Maximum export downloads', 'export.maximum_downloads',
+              str(export.get('maximum_downloads', 10)), row=15)
         warning = tk.Label(sections, text='', fg='#b42318', bg='#f3f5f7')
-        warning.grid(row=14, column=0, columnspan=2)
+        warning.grid(row=16, column=0, columnspan=2)
 
         def save():
             try:
                 interval = float(values['automation.interval_minutes'].get().strip())
                 if interval < 1:
                     raise ValueError('O intervalo deve ser pelo menos 1 minuto.')
+                maximum_downloads = int(values['export.maximum_downloads'].get().strip())
+                if maximum_downloads < 1:
+                    raise ValueError('Maximum export downloads deve ser pelo menos 1.')
             except ValueError as error:
                 warning.configure(text=str(error))
                 return
@@ -648,6 +662,7 @@ class AppInterface:
                 'automation': {'interval_minutes': interval},
                 'browser': {'show_browser': show_browser.get()},
                 'app': {'start_in_tray': start_in_tray.get()},
+                'export': {'maximum_downloads': maximum_downloads},
                 'poka': {'email': values['poka.email'].get().strip()},
                 'lototo': {
                     'login': values['lototo.login'].get().strip(),

@@ -1,8 +1,10 @@
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
+from export_task import ExportTaskRunner
 from lototo_task import LototoTaskRunner
 
 
@@ -17,6 +19,32 @@ class FakePage:
 
     def is_closed(self):
         return False
+
+
+class ExportDownloadRetentionTests(unittest.TestCase):
+    def test_keeps_only_the_configured_number_of_newest_exports(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            downloads = base / 'downloads'
+            downloads.mkdir()
+            paths = [downloads / f'export-{index}.xlsx' for index in range(4)]
+            for index, path in enumerate(paths):
+                path.write_bytes(b'xlsx')
+                os.utime(path, (index + 1, index + 1))
+
+            runner = ExportTaskRunner(
+                context=None,
+                page=None,
+                task={'download_directory': 'downloads'},
+                base=base,
+                tabs=None,
+                maximum_downloads=2,
+            )
+            runner.prune_downloads()
+
+            remaining = sorted(downloads.glob('*.xlsx'))
+            self.assertEqual(2, len(remaining))
+            self.assertIn(paths[-1], remaining)
 
 
 def state(file_name=None, file_size=None, ready=True):

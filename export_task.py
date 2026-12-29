@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 import unicodedata
 import uuid
@@ -60,7 +61,7 @@ def notification_age(metadata, now=None):
 
 
 class ExportTaskRunner:
-    def __init__(self, context, page, task, base, tabs, status_callback=None):
+    def __init__(self, context, page, task, base, tabs, status_callback=None, maximum_downloads=10):
         self.context = context
         self.tabs = tabs
         self.page = page
@@ -71,12 +72,24 @@ class ExportTaskRunner:
         self.timeout = task.get('default_timeout_seconds', 60)
         self.requested_at = None
         self.saved_path = None
+        self.maximum_downloads = maximum_downloads
 
     def remaining_ms(self, deadline):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError(f'Tempo esgotado na etapa {self.current_step}.')
         return max(1, int(remaining * 1000))
+
+    def prune_downloads(self):
+        directory = self.base / self.task.get('download_directory', 'downloads')
+        files = [path for path in directory.glob('*.xlsx') if path.is_file()]
+        files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+        for old_path in files[self.maximum_downloads:]:
+            try:
+                old_path.unlink()
+                print(f'Exportação antiga removida: {old_path}', flush=True)
+            except OSError as error:
+                print(f'Não foi possível remover exportação antiga {old_path}: {error}', file=sys.stderr)
 
     def target(self, step):
         if 'role' in step:
@@ -251,6 +264,7 @@ class ExportTaskRunner:
                     path.unlink()
                 raise
             self.saved_path = path
+            self.prune_downloads()
             print(f'Arquivo XLSX salvo: {path}', flush=True)
         except asyncio.TimeoutError as error:
             raise TimeoutError('O download não terminou no prazo. Não houve novo clique; verifique o navegador antes de repetir.') from error
