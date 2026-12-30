@@ -37,6 +37,9 @@ Open **Configuration** in the application to set:
 - Start directly in the system tray
 - Maximum number of export downloads to keep
 
+If an automation step fails, the application displays the failure in the status area,
+waits five minutes, closes the browser, and starts the full workflow again.
+
 Local settings are stored in `config.json`.
 
 ## Notes

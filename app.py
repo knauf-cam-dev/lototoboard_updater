@@ -87,7 +87,7 @@ class Dialogs:
 
 
 class TaskRunner:
-    def __init__(self, context, task, dialogs, tabs, status_callback=None):
+    def __init__(self, context, task, dialogs, tabs, status_callback=None, configuration=None):
         self.context = context
         self.task = task
         self.dialogs = dialogs
@@ -100,6 +100,7 @@ class TaskRunner:
         self.default_timeout = task.get("default_timeout_seconds", 60)
         self.page = tabs.root
         self.current_step = ""
+        self.configuration = configuration or {}
 
     async def ready(self, page):
         """Gate actions on document load, including newly opened SSO tabs."""
@@ -237,9 +238,35 @@ class TaskRunner:
                         step["url"], wait_until="load",
                         timeout=step.get("timeout_seconds", self.default_timeout) * 1000,
                     )
+                elif action == "manual_login":
+                    poka = self.configuration.get("poka", {})
+                    email = (poka.get("email") or "").strip()
+                    password = poka.get("password") or ""
+                    if not email or not password:
+                        raise ValueError("Configure email e senha do Poka para o login manual.")
+                    switch = self.page.locator('button[data-e2e="login-switch-to-manual"]')
+                    await switch.wait_for(state="visible", timeout=self.default_timeout * 1000)
+                    await switch.click(timeout=self.default_timeout * 1000)
+                    username = self.page.locator("#username")
+                    password_field = self.page.locator('input[type="password"]')
+                    await username.wait_for(state="visible", timeout=self.default_timeout * 1000)
+                    await username.fill(email, timeout=self.default_timeout * 1000)
+                    await password_field.wait_for(state="visible", timeout=self.default_timeout * 1000)
+                    await password_field.fill(password, timeout=self.default_timeout * 1000)
+                    sign_in = self.page.locator('button[data-e2e="login-sign-in-button"]')
+                    await sign_in.wait_for(state="visible", timeout=self.default_timeout * 1000)
+                    await sign_in.click(timeout=self.default_timeout * 1000)
+                    next_step = step.get("next")
                 elif action == "wait_any":
+                    cases = step["cases"]
+                    if step_id == "entry_screen":
+                        okta = self.configuration.get("poka", {}).get("okta", True)
+                        cases = [
+                            case for case in cases
+                            if ("login-switch-to-manual" in str(case.get("selector", ""))) != okta
+                        ]
                     found = await self.wait_cases(
-                        step["cases"], step.get("timeout_seconds", self.default_timeout)
+                        cases, step.get("timeout_seconds", self.default_timeout)
                     )
                     if found is None:
                         if "on_timeout" not in step:
@@ -343,7 +370,11 @@ async def main(task_paths, foreground_url, config_path, dialogs=None, status_cal
                         elif current_task.get("runner", "login") == "login":
                             if status_callback:
                                 status_callback("Digest: logging into Poka")
-                            runner = TaskRunner(context, current_task, dialogs, tabs, status_callback=status_callback)
+                            runner = TaskRunner(
+                                context, current_task, dialogs, tabs,
+                                status_callback=status_callback,
+                                configuration=configuration,
+                            )
                         else:
                             raise ValueError("Unknown task runner in JSON.")
                         result_page = await runner.run()
@@ -404,6 +435,8 @@ class AppInterface:
         self.running = False
         self.automation_task = None
         self.schedule_id = None
+        self.countdown_id = None
+        self.next_run_at = None
         self.sync_blink_id = None
         self.digest_blink_id = None
         self.sync_blink_on = True
@@ -539,6 +572,9 @@ class AppInterface:
         if self.schedule_id is not None:
             self.root.after_cancel(self.schedule_id)
             self.schedule_id = None
+        if self.countdown_id is not None:
+            self.root.after_cancel(self.countdown_id)
+            self.countdown_id = None
         self.running = False
         self.execute_button.configure(text='▶  Execute automation', bg='#1677ff')
         self.set_status('Pending')
@@ -549,6 +585,9 @@ class AppInterface:
         if self.schedule_id is not None:
             self.root.after_cancel(self.schedule_id)
             self.schedule_id = None
+        if self.countdown_id is not None:
+            self.root.after_cancel(self.countdown_id)
+            self.countdown_id = None
         self.running = True
         self.execute_button.configure(text='■  Stop automation', bg='#b42318')
         self.set_status('Digest: starting automation')
@@ -566,21 +605,55 @@ class AppInterface:
                 if code == 0:
                     self.root.after(0, self.set_status, 'Sync')
                     self.schedule_next()
+                else:
+                    self.root.after(
+                        0, self.set_status,
+                        'Pending: automation failed; retrying in 5 minutes',
+                    )
+                    self.schedule_retry()
             except Exception as error:
                 print(f'Application error: {error}', file=sys.stderr)
-                self.root.after(0, self.set_status, 'Pending')
+                self.root.after(
+                    0, self.set_status,
+                    f'Pending: {error}; retrying in 5 minutes',
+                )
+                self.schedule_retry()
 
         self.automation_task.add_done_callback(completed)
+
+    def schedule_retry(self):
+        if self.schedule_id is not None:
+            self.root.after_cancel(self.schedule_id)
+        if self.countdown_id is not None:
+            self.root.after_cancel(self.countdown_id)
+            self.countdown_id = None
+        self.next_run_at = time.monotonic() + 5 * 60
+        self.schedule_id = self.root.after(5 * 60 * 1000, self.execute)
+        self.update_countdown()
 
     def schedule_next(self):
         if self.schedule_id is not None:
             self.root.after_cancel(self.schedule_id)
+        if self.countdown_id is not None:
+            self.root.after_cancel(self.countdown_id)
+            self.countdown_id = None
         try:
             configuration = load_configuration(self.config_path)
             interval = float(configuration.get('automation', {}).get('interval_minutes', 30))
         except (OSError, ValueError):
             interval = 30
+        self.next_run_at = time.monotonic() + interval * 60
         self.schedule_id = self.root.after(int(interval * 60 * 1000), self.execute)
+        self.update_countdown()
+
+    def update_countdown(self):
+        if self.next_run_at is None:
+            return
+        remaining = max(0, int(self.next_run_at - time.monotonic()))
+        minutes, seconds = divmod(remaining, 60)
+        self.root.after(0, self.set_status,
+                        f'Sync: Realtime Sync - next cycle in {minutes:02d}:{seconds:02d}')
+        self.countdown_id = self.root.after(1000, self.update_countdown)
 
     def open_configuration(self):
         config = load_configuration(self.config_path)
@@ -592,8 +665,8 @@ class AppInterface:
         export = config.get('export', {})
         window = tk.Toplevel(self.root)
         window.title('Configuration')
-        window.geometry('520x710')
-        window.minsize(520, 710)
+        window.geometry('520x820')
+        window.minsize(520, 820)
         window.resizable(True, True)
         window.configure(bg='#f3f5f7')
         window.attributes('-topmost', True)
@@ -613,39 +686,58 @@ class AppInterface:
         tk.Label(sections, text='Poka', bg='#f3f5f7', font=('Segoe UI', 11, 'bold')).grid(
             row=0, column=0, columnspan=2, sticky='w')
         field(sections, 'Email', 'poka.email', poka.get('email', ''), row=1)
+        okta = tk.BooleanVar(value=poka.get('okta', True))
+        poka_password = tk.StringVar(value=poka.get('password', ''))
+        tk.Checkbutton(sections, text='Okta', variable=okta,
+                       bg='#f3f5f7').grid(row=2, column=1, sticky='w', pady=6)
+        password_label = tk.Label(sections, text='Senha', bg='#f3f5f7', anchor='w')
+        password_entry = tk.Entry(sections, width=34, show='*', textvariable=poka_password)
+        password_label.grid(row=3, column=0, sticky='w', pady=5)
+        password_entry.grid(row=3, column=1, pady=5, padx=(10, 0))
+
+        def toggle_poka_password():
+            if okta.get():
+                password_label.grid_remove()
+                password_entry.grid_remove()
+            else:
+                password_label.grid()
+                password_entry.grid()
+
+        okta.trace_add('write', lambda *_args: toggle_poka_password())
+        toggle_poka_password()
         tk.Label(sections, text='LOTOTO', bg='#f3f5f7', font=('Segoe UI', 11, 'bold')).grid(
-            row=2, column=0, columnspan=2, sticky='w', pady=(8, 0))
-        field(sections, 'Login', 'lototo.login', lototo.get('login', ''), row=3)
-        field(sections, 'Password', 'lototo.password', lototo.get('password', ''), True, row=4)
-        field(sections, 'First option', 'lototo.first_select_option', lototo.get('first_select_option', ''), row=5)
-        field(sections, 'Duplication mode', 'lototo.duplication_mode', lototo.get('duplication_mode', ''), row=6)
-        field(sections, 'Duplication key', 'lototo.duplication_key', lototo.get('duplication_key', ''), row=7)
+            row=4, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        field(sections, 'Login', 'lototo.login', lototo.get('login', ''), row=5)
+        field(sections, 'Password', 'lototo.password', lototo.get('password', ''), True, row=6)
+        field(sections, 'First option', 'lototo.first_select_option', lototo.get('first_select_option', ''), row=7)
+        field(sections, 'Duplication mode', 'lototo.duplication_mode', lototo.get('duplication_mode', ''), row=8)
+        field(sections, 'Duplication key', 'lototo.duplication_key', lototo.get('duplication_key', ''), row=9)
         field(sections, 'Automation interval (minutes)', 'automation.interval_minutes',
-              str(automation.get('interval_minutes', 30)), row=8)
+              str(automation.get('interval_minutes', 30)), row=10)
         remember = tk.BooleanVar(value=lototo.get('remember_credentials', False))
         tk.Checkbutton(sections, text='Remember credentials', variable=remember,
-                       bg='#f3f5f7').grid(row=9, column=1, sticky='w', pady=6)
+                       bg='#f3f5f7').grid(row=11, column=1, sticky='w', pady=6)
         tk.Label(sections, text='Navegador', bg='#f3f5f7',
                  font=('Segoe UI', 11, 'bold')).grid(
-            row=10, column=0, columnspan=2, sticky='w', pady=(10, 0))
+            row=12, column=0, columnspan=2, sticky='w', pady=(10, 0))
         show_browser = tk.BooleanVar(value=browser.get('show_browser', True))
         tk.Checkbutton(sections, text='Mostrar navegador durante as automações',
                        variable=show_browser, bg='#f3f5f7').grid(
-            row=11, column=0, columnspan=2, sticky='w', pady=6)
+            row=13, column=0, columnspan=2, sticky='w', pady=6)
         tk.Label(sections, text='Aplicativo', bg='#f3f5f7',
                  font=('Segoe UI', 11, 'bold')).grid(
-            row=12, column=0, columnspan=2, sticky='w', pady=(10, 0))
+            row=14, column=0, columnspan=2, sticky='w', pady=(10, 0))
         start_in_tray = tk.BooleanVar(value=app.get('start_in_tray', False))
         tk.Checkbutton(sections, text='Inicialização direto na bandeja',
                        variable=start_in_tray, bg='#f3f5f7').grid(
-            row=13, column=0, columnspan=2, sticky='w', pady=6)
+            row=15, column=0, columnspan=2, sticky='w', pady=6)
         tk.Label(sections, text='Exportação', bg='#f3f5f7',
                  font=('Segoe UI', 11, 'bold')).grid(
-            row=14, column=0, columnspan=2, sticky='w', pady=(10, 0))
+            row=16, column=0, columnspan=2, sticky='w', pady=(10, 0))
         field(sections, 'Maximum export downloads', 'export.maximum_downloads',
-              str(export.get('maximum_downloads', 10)), row=15)
+              str(export.get('maximum_downloads', 10)), row=17)
         warning = tk.Label(sections, text='', fg='#b42318', bg='#f3f5f7')
-        warning.grid(row=16, column=0, columnspan=2)
+        warning.grid(row=18, column=0, columnspan=2)
 
         def save():
             try:
@@ -663,7 +755,11 @@ class AppInterface:
                 'browser': {'show_browser': show_browser.get()},
                 'app': {'start_in_tray': start_in_tray.get()},
                 'export': {'maximum_downloads': maximum_downloads},
-                'poka': {'email': values['poka.email'].get().strip()},
+                'poka': {
+                    'email': values['poka.email'].get().strip(),
+                    'password': poka_password.get(),
+                    'okta': okta.get(),
+                },
                 'lototo': {
                     'login': values['lototo.login'].get().strip(),
                     'password': values['lototo.password'].get(),

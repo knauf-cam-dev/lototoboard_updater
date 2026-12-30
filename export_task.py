@@ -72,6 +72,7 @@ class ExportTaskRunner:
         self.timeout = task.get('default_timeout_seconds', 60)
         self.requested_at = None
         self.saved_path = None
+        self.pending_download = None
         self.maximum_downloads = maximum_downloads
 
     def remaining_ms(self, deadline):
@@ -161,6 +162,23 @@ class ExportTaskRunner:
                 return visible[0]
             await asyncio.sleep(0.15)
 
+    async def notification_links(self, index, deadline):
+        panel = await self.notification_panel(deadline)
+        links = panel.locator('subnav-tabs div._tabs > a')
+        await links.nth(index).wait_for(state='visible', timeout=self.remaining_ms(deadline))
+        count = await links.count()
+        if count < 2:
+            raise RuntimeError(f'As abas de notificações não foram encontradas em subnav-tabs div._tabs: {count}.')
+        tab = links.nth(index)
+        if not await tab.is_visible():
+            raise RuntimeError(f'A aba {index + 1} das notificações não está visível.')
+        print(
+            f'Notificações: aba {index + 1} encontrada como '
+            f'{(await tab.inner_text()).strip()!r}, href={(await tab.get_attribute("href"))!r}.',
+            flush=True,
+        )
+        return panel, tab
+
     async def notification_outlet(self, deadline):
         config = self.task['notifications']
         panel = await self.notification_panel(deadline)
@@ -170,14 +188,18 @@ class ExportTaskRunner:
         )
 
     async def select_notification_tab(self, index, deadline):
-        panel = await self.notification_panel(deadline)
-        tab = panel.locator(self.task['notifications']['tabs_selector']).nth(index)
-        await tab.wait_for(state='visible', timeout=self.remaining_ms(deadline))
+        panel, tab = await self.notification_links(index, deadline)
         if await tab.get_attribute('aria-disabled') == 'true':
             raise RuntimeError(f'A aba {index + 1} das notificações está desabilitada.')
-        print(f'Notificações: selecionando aba {index + 1} dentro de side-wrapper.', flush=True)
-        # Dispatch only to the scoped anchor; do not invoke scroll-into-view.
-        await tab.dispatch_event('click', timeout=self.remaining_ms(deadline))
+        label = 'Não lida' if index == 0 else 'Tudo'
+        print(f'Notificações: clicando na aba {label}.', flush=True)
+        try:
+            await tab.click(timeout=min(5000, self.remaining_ms(deadline)))
+        except PlaywrightError as error:
+            print(f'Notificações: clique normal falhou na aba {label}; usando dispatch_event.', flush=True)
+            await tab.dispatch_event('click', timeout=min(5000, self.remaining_ms(deadline)))
+            print(f'Notificações: evento click enviado na aba {label}.', flush=True)
+        await asyncio.sleep(0.75)
         return await self.notification_outlet(deadline)
 
     async def find_recent(self, outlet):
@@ -212,8 +234,11 @@ class ExportTaskRunner:
         return None
 
     async def refresh_notifications(self, outlet, deadline):
+        print('Notificações: alternando all -> unread.', flush=True)
         await self.select_notification_tab(1, deadline)
-        return await self.select_notification_tab(0, deadline)
+        outlet = await self.select_notification_tab(0, deadline)
+        print('Notificações: retorno concluído para unread.', flush=True)
+        return outlet
 
     async def download_item(self, item, deadline):
         # Subscribe before clicking, including downloads originating in a popup.
@@ -280,17 +305,27 @@ class ExportTaskRunner:
                 future.cancel()
 
     async def wait_and_download(self, deadline):
-        config = self.task['notifications']
+        if self.pending_download is None:
+            raise RuntimeError('Nenhuma exportação pendente após a etapa de alternância.')
+        await self.download_item(self.pending_download, deadline)
+        self.pending_download = None
+
+    async def alternate_tabs(self, step):
+        deadline = time.monotonic() + step.get('timeout_seconds', 300)
+        interval = step.get('interval_seconds', 10)
         outlet = await self.select_notification_tab(0, deadline)
-        while True:
-            self.remaining_ms(deadline)
+        while time.monotonic() < deadline:
             candidate = await self.find_recent(outlet)
             if candidate is not None:
-                await self.download_item(candidate, deadline)
+                self.pending_download = candidate
                 return
-            print('Nenhuma exportação recente encontrada; atualizando as abas...', flush=True)
-            await asyncio.sleep(min(config.get('refresh_interval_seconds', 5), self.remaining_ms(deadline) / 1000))
-            outlet = await self.refresh_notifications(outlet, deadline)
+            print('Notificações: aguardando 10 segundos antes de alternar para Tudo.', flush=True)
+            await asyncio.sleep(min(interval, self.remaining_ms(deadline) / 1000))
+            outlet = await self.select_notification_tab(1, deadline)
+            print('Notificações: aguardando 10 segundos antes de voltar para Não lida.', flush=True)
+            await asyncio.sleep(min(interval, self.remaining_ms(deadline) / 1000))
+            outlet = await self.select_notification_tab(0, deadline)
+        raise TimeoutError('Nenhuma exportação recente encontrada nas abas de notificações.')
 
     async def run(self):
         for step in self.task['steps']:
@@ -305,6 +340,7 @@ class ExportTaskRunner:
                     'aguardar_dois_segundos': 'Aguardando a exportação',
                     'abrir_notificacoes': 'Abrindo notificações',
                     'aguardar_lista_notificacoes': 'Aguardando lista de notificações',
+                    'alternar_abas': 'Alternando abas',
                     'baixar_exportacao_recente': 'Baixando exportação recente',
                 }
                 self.status_callback(f"Digest: {labels.get(step['id'], step['id'].replace('_', ' '))}")
@@ -330,6 +366,8 @@ class ExportTaskRunner:
                 await asyncio.sleep(step['seconds'])
             elif action == 'wait_notifications':
                 await self.notification_outlet(deadline)
+            elif action == 'alternate_tabs':
+                await self.alternate_tabs(step)
             elif action == 'download_recent':
                 await self.wait_and_download(deadline)
             else:

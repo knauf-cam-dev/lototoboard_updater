@@ -9,9 +9,11 @@
     "loading_selector": "div._outlet._outlet--is-loading",
     "item_selector": "div._item",
     "title_fragment": "export-form-completions",
-    "max_age_seconds": 600,
+    "max_age_seconds": 900,
     "clock_tolerance_seconds": 5,
     "tabs_selector": "subnav-tabs a",
+    "unread_href_fragment": "side:notifications/unread",
+    "all_href_fragment": "side:notifications/all",
     "refresh_interval_seconds": 5,
     "panel_selector": "side-wrapper"
   },
@@ -57,6 +59,12 @@
     {
       "id": "aguardar_lista_notificacoes",
       "action": "wait_notifications"
+    },
+    {
+      "id": "alternar_abas",
+      "action": "alternate_tabs",
+      "interval_seconds": 10,
+      "timeout_seconds": 300
     },
     {
       "id": "baixar_exportacao_recente",

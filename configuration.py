@@ -15,7 +15,7 @@ def load_configuration(path):
         raise ValueError('Não foi possível ler o arquivo de configuração. Verifique o caminho, a codificação e o JSON.') from error
     if not isinstance(data, dict):
         raise ValueError('A configuração deve ser um objeto JSON.')
-    for section, fields in {'poka': ('email',), 'lototo': ('login', 'password', 'first_select_option', 'duplication_mode', 'duplication_key')}.items():
+    for section, fields in {'poka': ('email', 'password'), 'lototo': ('login', 'password', 'first_select_option', 'duplication_mode', 'duplication_key')}.items():
         values = data.get(section, {})
         if not isinstance(values, dict):
             raise ValueError(f'A seção {section} deve ser um objeto JSON.')
@@ -25,6 +25,9 @@ def load_configuration(path):
                 raise ValueError(f'O campo {section}.{field} deve ser texto ou null.')
         if section == 'lototo' and 'remember_credentials' in values and not isinstance(values['remember_credentials'], bool):
             raise ValueError('lototo.remember_credentials deve ser true ou false.')
+    poka = data.get('poka', {})
+    if 'okta' in poka and not isinstance(poka['okta'], bool):
+        raise ValueError('poka.okta deve ser true ou false.')
     mode = (data.get('lototo', {}).get('duplication_mode') or '').strip()
     if mode not in ('', 'auto', 'manual'):
         raise ValueError('lototo.duplication_mode deve ser auto, manual, vazio ou null.')

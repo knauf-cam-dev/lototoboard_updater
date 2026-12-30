@@ -32,8 +32,19 @@
             "text": "Sign in with Knauf"
           },
           "next": "click_knauf_signin"
+        },
+        {
+          "selector": {
+            "css": "button[data-e2e='login-switch-to-manual']"
+          },
+          "next": "manual_login"
         }
       ]
+    },
+    {
+      "id": "manual_login",
+      "action": "manual_login",
+      "next": "wait_home"
     },
     {
       "id": "click_knauf_signin",
